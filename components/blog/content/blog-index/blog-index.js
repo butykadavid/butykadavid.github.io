@@ -5,6 +5,7 @@ import {
     getFreshPosts,
     visiblePosts,
     assetBaseFor,
+    coverUrl,
     escapeHtml,
     loadCss
 } from "../../blog-data.js";
@@ -43,9 +44,7 @@ export class BlogIndex extends HTMLElement {
     show(posts, staticPosts, fresh) {
         const allPosts = visiblePosts(posts).map(post => ({
             ...post,
-            coverSrc: post.cover
-                ? `${assetBaseFor(post.id, staticPosts, fresh)}data/blog/posts/${post.id}/${post.cover}`
-                : ""
+            coverSrc: coverUrl(post, assetBaseFor(post.id, staticPosts, fresh))
         }));
 
         const params = new URLSearchParams(window.location.search);

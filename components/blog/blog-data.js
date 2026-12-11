@@ -54,10 +54,37 @@ export const visiblePosts = posts =>
         .filter(post => post.published !== false)
         .sort((a, b) => b.timestamp - a.timestamp);
 
-// Files of posts that GitHub Pages does not serve yet are read from the repository directly.
+// Files of posts that GitHub Pages does not serve yet (new posts, or posts edited since the last
+// Pages build) are read from the repository directly.
 export function assetBaseFor(postId, staticPosts, fresh) {
-    const inStatic = staticPosts.some(p => p.id === postId);
-    return inStatic || !fresh ? STATIC_BASE : fresh.assetBase;
+    if (!fresh) return STATIC_BASE;
+
+    const inStatic = staticPosts.find(p => p.id === postId);
+    const current = fresh.posts.find(p => p.id === postId);
+
+    const sameVersion = inStatic && (inStatic.updatedAt ?? 0) === (current?.updatedAt ?? 0);
+    return sameVersion ? STATIC_BASE : fresh.assetBase;
+}
+
+export function coverUrl(post, base) {
+    if (!post.cover) return "";
+
+    // updatedAt in the query keeps browsers/CDNs from serving the previous cover of an edited post.
+    const version = post.updatedAt ? `?v=${post.updatedAt}` : "";
+    return `${base}data/blog/posts/${post.id}/${post.cover}${version}`;
+}
+
+// Latest markdown straight from the repository (via the backend). Resolves to null on failure.
+export async function getFreshContent(postId) {
+    try {
+        const res = await fetch(`${backendBaseUrl}/blog/posts/${encodeURIComponent(postId)}/content`, {
+            cache: "no-cache"
+        });
+
+        return res.ok ? (await res.json()).content : null;
+    } catch {
+        return null;
+    }
 }
 
 export function postTimestampToDate(timestamp) {

@@ -1,6 +1,11 @@
 import { marked } from "https://cdn.jsdelivr.net/npm/marked/lib/marked.esm.js";
 import { auth } from "../../UI/auth-status/auth.js";
-import { invalidateBlogData } from "../blog-data.js";
+import {
+    getStaticPosts,
+    getFreshPosts,
+    getFreshContent,
+    invalidateBlogData
+} from "../blog-data.js";
 
 
 export class UploadComponent extends HTMLElement {
@@ -10,8 +15,53 @@ export class UploadComponent extends HTMLElement {
             "./components/blog/upload/upload.css"
         ).then(r => r.text());
 
+        this.postId = this.getAttribute("postId");
+
         this.render(css);
         this.bindEvents();
+
+        if (this.postId) await this.loadForEdit();
+    }
+
+    // Edit mode: prefill the form with the post's current state. Metadata and markdown are read
+    // from the backend (the repository), never from the static copy, which can be a build behind
+    // and would make a save overwrite newer edits.
+    async loadForEdit() {
+        this.querySelector("h1").textContent = "Edit post";
+
+        const publishButton = this.querySelector("#publish");
+        publishButton.disabled = true;
+        publishButton.textContent = "Loading...";
+
+        const [fresh, content] = await Promise.all([getFreshPosts(), getFreshContent(this.postId)]);
+        let metadata = fresh?.posts.find(p => p.id === this.postId);
+
+        // Backend unreachable: fall back to the static copy for reading, but do not allow saving it.
+        if (!metadata || content === null) {
+            const staticMetadata = (await getStaticPosts()).find(p => p.id === this.postId);
+            this.querySelector(".upload__header h1").textContent = staticMetadata
+                ? "Could not load the latest version of this post. Try again in a moment."
+                : "Post not found";
+            return;
+        }
+
+        this.querySelector("#title").value = metadata.title;
+        this.querySelector("#description").value = metadata.description;
+        this.querySelector("#category").value = metadata.category;
+        this.querySelector("#tags").value = (metadata.tags ?? []).join(", ");
+
+        const markdown = this.querySelector("#markdown");
+        markdown.value = content;
+        markdown.dispatchEvent(new Event("input"));
+
+        if (metadata.cover) {
+            this.querySelector("#cover-drop strong").textContent = `Current: ${metadata.cover} (click to replace)`;
+            this.querySelector("#remove-cover-label").hidden = false;
+        }
+
+        publishButton.disabled = false;
+        publishButton.textContent = "Save changes";
+        this.editing = true;
     }
 
     render(css) {
@@ -110,6 +160,11 @@ export class UploadComponent extends HTMLElement {
                                 </small>
                             </div>
                         </div>
+                    </label>
+
+                    <label id="remove-cover-label" hidden>
+                        <input id="remove-cover" type="checkbox">
+                        <span>Remove current cover</span>
                     </label>
 
                 </section>
@@ -282,13 +337,20 @@ export class UploadComponent extends HTMLElement {
         if (cover) formData.append("cover", cover);
         formData.append("content", this.querySelector("#markdown").value);
 
-        // Publishing takes a few seconds (GitHub): block double submits and show progress.
+        const editing = Boolean(this.postId);
+        if (editing) {
+            formData.append("postId", this.postId);
+            formData.append("removeCover", String(this.querySelector("#remove-cover").checked));
+        }
+
+        // Saving takes a few seconds (GitHub): block double submits and show progress.
+        const idleLabel = button.textContent;
         button.disabled = true;
-        button.textContent = "Publishing...";
+        button.textContent = editing ? "Saving..." : "Publishing...";
 
         try {
-            const res = await auth.fetch("/blog/publish", {
-                method: "POST",
+            const res = await auth.fetch(editing ? "/blog/update" : "/blog/publish", {
+                method: editing ? "PUT" : "POST",
                 body: formData
             });
 
@@ -299,11 +361,11 @@ export class UploadComponent extends HTMLElement {
             }
 
             invalidateBlogData();
-            window.location.replace("/blog.html")
+            window.location.replace(editing ? `/blog.html?postId=${encodeURIComponent(this.postId)}` : "/blog.html")
         } catch (error) {
-            alert(`Failed to upload post: ${error.message}`);
+            alert(`Failed to ${editing ? "save" : "upload"} post: ${error.message}`);
             button.disabled = false;
-            button.textContent = "Publish";
+            button.textContent = idleLabel;
         }
     }
 }

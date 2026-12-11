@@ -4,8 +4,10 @@ import { auth } from "../../../UI/auth-status/auth.js";
 import {
     getStaticPosts,
     getFreshPosts,
+    getFreshContent,
     invalidateBlogData,
     assetBaseFor,
+    coverUrl,
     escapeHtml,
     loadCss
 } from "../../blog-data.js";
@@ -13,11 +15,11 @@ import {
 export class BlogDisplay extends HTMLElement {
 
     async connectedCallback() {
-        const css = await loadCss("./components/blog/content/blog-display/blog-display.css");
+        this.css = await loadCss("./components/blog/content/blog-display/blog-display.css");
         const postId = this.getAttribute("postId");
 
-        // Normally the static files are enough. A post that was published a moment ago may not be
-        // on GitHub Pages yet; then it is read straight from the repository via the backend's index.
+        // Normally the static files are enough. A post that was published or edited a moment ago
+        // may not be on GitHub Pages yet; then it is read straight from the repository.
         const staticPosts = await getStaticPosts();
         let fresh = null;
         let metadata = staticPosts.find(p => p.id == postId);
@@ -28,7 +30,7 @@ export class BlogDisplay extends HTMLElement {
         }
 
         if (!metadata) {
-            this.innerHTML = `<style>${css}</style><center><h1>Post not found</h1><a class="post_action close_post" href="/blog.html">BACK</a></center>`;
+            this.renderNotFound();
             return;
         }
 
@@ -38,22 +40,51 @@ export class BlogDisplay extends HTMLElement {
             .catch(() => null);
 
         if (markdown === null) {
-            this.innerHTML = `<style>${css}</style><center><h1>Post not found</h1><a class="post_action close_post" href="/blog.html">BACK</a></center>`;
+            this.renderNotFound();
             return;
         }
 
-        const coverPath = metadata.cover ? `${base}data/blog/posts/${postId}/${metadata.cover}` : null;
+        this.show(metadata, markdown, base);
 
-        this.render(css, metadata.category, coverPath);
-        this.querySelector("#post__container").innerHTML = marked.parse(markdown);
-
-        this.updateAdminActions();
         this.onAuthChanged = () => this.updateAdminActions();
         window.addEventListener("auth-changed", this.onAuthChanged);
+
+        // The page came from the static copy: check in the background whether the post was edited
+        // or removed since the last GitHub Pages build.
+        if (!fresh) this.refreshFromBackend(postId, metadata, staticPosts);
     }
 
     disconnectedCallback() {
         window.removeEventListener("auth-changed", this.onAuthChanged);
+    }
+
+    async refreshFromBackend(postId, shownMetadata, staticPosts) {
+        const fresh = await getFreshPosts();
+        if (!fresh || !this.isConnected) return;
+
+        const current = fresh.posts.find(p => p.id == postId);
+
+        if (!current) {
+            this.renderNotFound();
+            return;
+        }
+
+        if ((current.updatedAt ?? 0) === (shownMetadata.updatedAt ?? 0)) return;
+
+        const markdown = await getFreshContent(postId);
+        if (markdown === null || !this.isConnected) return;
+
+        this.show(current, markdown, assetBaseFor(postId, staticPosts, fresh));
+    }
+
+    show(metadata, markdown, base) {
+        this.render(metadata.category, coverUrl(metadata, base));
+        this.querySelector("#post__container").innerHTML = marked.parse(markdown);
+        this.updateAdminActions();
+    }
+
+    renderNotFound() {
+        this.innerHTML = `<style>${this.css}</style><center><h1>Post not found</h1><a class="post_action close_post" href="/blog.html">BACK</a></center>`;
     }
 
     // The session check finishes in the background, so the admin buttons appear (or go away)
@@ -67,8 +98,11 @@ export class BlogDisplay extends HTMLElement {
             return;
         }
 
+        const postId = this.getAttribute("postId");
+
         container.innerHTML = `
-            <a class="post_action update_post" id="update_post" role="button">UPD</a>
+            <a class="post_action update_post" id="update_post" role="button"
+               href="blog.html?edit=${encodeURIComponent(postId)}">UPD</a>
             <a class="post_action delete_post" id="delete_post" role="button">DEL</a>`;
 
         container.querySelector("#delete_post").addEventListener("click", () => this.deletePost());
@@ -99,10 +133,10 @@ export class BlogDisplay extends HTMLElement {
         }
     }
 
-    render(css, category, postCoverPath) {
+    render(category, postCoverPath) {
         this.innerHTML = `
             <style>
-                ${css}
+                ${this.css}
             </style>
 
             <div class="post_action_container">

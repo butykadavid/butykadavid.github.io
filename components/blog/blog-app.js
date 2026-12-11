@@ -26,10 +26,13 @@ export class BlogApp extends HTMLElement {
         const forceLogin = params.get("login") === "true";
         const forceUpload = params.get("upload") === "true";
         const postId = params.get("postId");
+        const editId = params.get("edit");
 
         let view;
 
-        if (forceUpload && auth.authenticated) {
+        if (editId && auth.authenticated) {
+            view = `edit:${editId}`;
+        } else if (forceUpload && auth.authenticated) {
             view = "upload";
         } else if (forceLogin && !auth.authenticated) {
             view = "login";
@@ -44,20 +47,23 @@ export class BlogApp extends HTMLElement {
         if (view === this.currentView) return;
         this.currentView = view;
 
-        if (view === "upload") this.showUpload();
+        if (view.startsWith("edit:")) this.showUpload(editId);
+        else if (view === "upload") this.showUpload();
         else if (view === "login") this.showLogin();
         else if (view === "blog") this.showBlog();
         else this.showPost(postId);
     }
 
-    showUpload() {
+    showUpload(editId = null) {
         this.innerHTML = `
             ${this.initialContent}
             <navigation-bar-blog></navigation-bar-blog>
-            <div class="blog">
-                <upload-component></upload-component>
-            </div>
+            <div class="blog"></div>
         `;
+
+        const upload = document.createElement("upload-component");
+        if (editId) upload.setAttribute("postId", editId);
+        this.querySelector(".blog").append(upload);
     }
 
     showLogin() {
