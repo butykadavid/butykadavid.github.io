@@ -1,17 +1,52 @@
 import "../blog-card/blog-card.js";
 import "../../../UI/text-label/text-label.js"
+import {
+    getStaticPosts,
+    getFreshPosts,
+    visiblePosts,
+    assetBaseFor,
+    escapeHtml,
+    loadCss
+} from "../../blog-data.js";
 
-const sizes = ["small", "medium", "large"];
 const sideCategories = ["fun", "creativity"];
 
 export class BlogIndex extends HTMLElement {
 
     async connectedCallback() {
-        const css = await fetch("./components/blog/content/blog-index/blog-index.css")
-            .then(r => r.text());
+        // Start both requests at once: the static list paints the page right away, the backend's
+        // list (always current, but slower) replaces it once it arrives.
+        const css = loadCss("./components/blog/content/blog-index/blog-index.css");
+        const staticRequest = getStaticPosts();
+        const freshRequest = getFreshPosts();
 
-        const allPosts = await fetch("./data/blog/posts.json")
-            .then(r => r.json());
+        const [styles, staticPosts] = await Promise.all([css, staticRequest]);
+        this.css = styles;
+
+        let shown = null;
+
+        if (staticPosts.length) {
+            shown = JSON.stringify(staticPosts);
+            this.show(staticPosts, staticPosts, null);
+        }
+
+        const fresh = await freshRequest;
+
+        if (fresh) {
+            const freshJson = JSON.stringify(fresh.posts);
+            if (freshJson !== shown) this.show(fresh.posts, staticPosts, fresh);
+        } else if (!shown) {
+            this.show([], staticPosts, null);
+        }
+    }
+
+    show(posts, staticPosts, fresh) {
+        const allPosts = visiblePosts(posts).map(post => ({
+            ...post,
+            coverSrc: post.cover
+                ? `${assetBaseFor(post.id, staticPosts, fresh)}data/blog/posts/${post.id}/${post.cover}`
+                : ""
+        }));
 
         const params = new URLSearchParams(window.location.search);
         const categoryFilter = params.get("category")
@@ -28,12 +63,11 @@ export class BlogIndex extends HTMLElement {
         const mainPanelRows = this.allocateSizes(mainPanelPosts);
         const sidePanelPosts = filteredPosts.filter(p => sideCategories.includes(p.category))
 
-        const uniqueCategories = allPosts.map(p => p.category).reduce((acc, curr) => acc.includes(curr) ? acc : [...acc, curr], [])
+        const uniqueCategories = [...new Set(allPosts.map(p => p.category))]
 
-        this.render(css, mainPanelRows, sidePanelPosts, uniqueCategories, isFiltered);
+        this.render(this.css, mainPanelRows, sidePanelPosts, uniqueCategories, isFiltered);
 
-        const resetFilter = document.querySelector("#reset_filter")
-        resetFilter.addEventListener("click", () => {
+        this.querySelector("#reset_filter")?.addEventListener("click", () => {
             window.location.replace("/blog.html")
         })
     }
@@ -136,7 +170,7 @@ export class BlogIndex extends HTMLElement {
                             <p>Categories</p> ${isFiltered ? '<span id="reset_filter">Reset filter</span>' : ''}
                         </div>
                         <div class="blog__index__categories">
-                            ${categories.map(cat => `<text-label text="${cat}" font-size="14px"></text-label>`).join("")}
+                            ${categories.map(cat => `<text-label text="${escapeHtml(cat)}" font-size="14px"></text-label>`).join("")}
                         </div>
                     </div>
                     <div class="blog-view">
@@ -145,14 +179,14 @@ export class BlogIndex extends HTMLElement {
                             <div class="blog-grid__row blog-grid__row--${row.type}">
                                 ${row.posts.map(post => `
                                     <blog-card
-                                        id="${post.id}"
-                                        title="${post.title}"
-                                        description="${post.description}"
+                                        id="${escapeHtml(post.id)}"
+                                        title="${escapeHtml(post.title)}"
+                                        description="${escapeHtml(post.description)}"
                                         timestamp="${post.timestamp}"
-                                        category="${post.category}"
-                                        tags="${post.tags.join(";")}"
+                                        category="${escapeHtml(post.category)}"
+                                        tags="${escapeHtml((post.tags ?? []).join(";"))}"
                                         size="${post.size}"
-                                        cover="${post.cover}">
+                                        cover-src="${escapeHtml(post.coverSrc)}">
                                     </blog-card>
                                 `).join("")}
                             </div>
@@ -161,13 +195,13 @@ export class BlogIndex extends HTMLElement {
                         <div class="blog-sidebar">
                             ${sidePanelPosts.map(post => `
                                 <blog-card 
-                                    id="${post.id}"
-                                    title="${post.title}" 
-                                    description="${post.description}"
+                                    id="${escapeHtml(post.id)}"
+                                    title="${escapeHtml(post.title)}" 
+                                    description="${escapeHtml(post.description)}"
                                     timestamp="${post.timestamp}"
-                                    category="${post.category}"
-                                    tags="${post.tags.join(";")}"
-                                    cover="${post.cover}">
+                                    category="${escapeHtml(post.category)}"
+                                    tags="${escapeHtml((post.tags ?? []).join(";"))}"
+                                    cover-src="${escapeHtml(post.coverSrc)}">
                                 </blog-card>
                             `).join("")}
                         </div>

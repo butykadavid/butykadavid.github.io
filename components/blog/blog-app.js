@@ -8,10 +8,11 @@ import "./content/blog-display/blog-display.js"
 import { auth } from '../UI/auth-status/auth.js'
 
 export class BlogApp extends HTMLElement {
-    children = null
+    initialContent = null
+    currentView = null
 
     connectedCallback() {
-        this.children = this.innerHTML;
+        this.initialContent = this.innerHTML;
 
         this.updateView();
 
@@ -26,62 +27,66 @@ export class BlogApp extends HTMLElement {
         const forceUpload = params.get("upload") === "true";
         const postId = params.get("postId");
 
-        if (forceUpload && auth.authenticated){
-            this.showUpload();
-            return;
+        let view;
+
+        if (forceUpload && auth.authenticated) {
+            view = "upload";
+        } else if (forceLogin && !auth.authenticated) {
+            view = "login";
+        } else if (postId) {
+            view = `post:${postId}`;
+        } else {
+            view = "blog";
         }
 
-        if (forceLogin && !auth.authenticated) {
-            this.showLogin();
-            return;
-        }
+        // The session check finishes in the background and fires "auth-changed" even when nothing
+        // visible changes: do not tear down (and re-fetch) a view that is already correct.
+        if (view === this.currentView) return;
+        this.currentView = view;
 
-        if (postId) {
-            this.showPost(postId);
-            return;
-        }
-
-        this.showBlog();
+        if (view === "upload") this.showUpload();
+        else if (view === "login") this.showLogin();
+        else if (view === "blog") this.showBlog();
+        else this.showPost(postId);
     }
 
     showUpload() {
         this.innerHTML = `
-            ${this.children}
+            ${this.initialContent}
             <navigation-bar-blog></navigation-bar-blog>
             <div class="blog">
                 <upload-component></upload-component>
             </div>
         `;
-
-        this.querySelector("upload-component").addEventListener("auth-changed", () => this.checkAuth());
     }
 
     showLogin() {
         this.innerHTML = `
-            ${this.children}
+            ${this.initialContent}
             <navigation-bar-blog></navigation-bar-blog>
             <div class="blog">
                 <login-component></login-component>
             </div>
         `;
-
-        this.querySelector("login-component").addEventListener("auth-changed", () => this.checkAuth());
     }
 
 
     showPost(postId) {
+        const post = document.createElement("blog-display");
+        post.setAttribute("postId", postId);
+
         this.innerHTML = `
-            ${this.children}
+            ${this.initialContent}
             <navigation-bar-blog></navigation-bar-blog>
-            <div class="blog">
-                <blog-display postId="${postId}"></blog-display>
-            </div>
+            <div class="blog"></div>
         `;
+
+        this.querySelector(".blog").append(post);
     }
 
     showBlog() {
         this.innerHTML = `
-            ${this.children}
+            ${this.initialContent}
             <navigation-bar-blog></navigation-bar-blog>
             <div class="blog">
                 <blog-index></blog-index>
