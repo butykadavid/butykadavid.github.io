@@ -3,24 +3,29 @@ import { auth } from "./auth.js"
 export class AuthStatus extends HTMLElement {
 
     async connectedCallback() {
-        const css = await fetch("./components/UI/auth-status/auth-status.css").then(r => r.text());
-        this.render(css);
+        this.css = await fetch("./components/UI/auth-status/auth-status.css").then(r => r.text());
+        this.render();
 
-        window.addEventListener("auth-changed", () => this.render());
+        this.onAuthChanged = () => this.render();
+        window.addEventListener("auth-changed", this.onAuthChanged);
+    }
+
+    disconnectedCallback() {
+        window.removeEventListener("auth-changed", this.onAuthChanged);
     }
 
     async logout() {
         await auth.logout();
     }
 
-    render(css) {
+    render() {
         if (!auth.authenticated) {
             this.innerHTML = "";
             return;
         }
 
         this.innerHTML = `
-        <style>${css}</style>
+        <style>${this.css}</style>
 
         <div>
             <span>🟩 Admin mode</span>

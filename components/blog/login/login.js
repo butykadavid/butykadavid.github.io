@@ -1,5 +1,4 @@
 import { auth } from "../../UI/auth-status/auth.js"
-import { backendBaseUrl } from "../../../../appsettings.js";
 
 export class LoginComponent extends HTMLElement {
 
@@ -19,13 +18,15 @@ export class LoginComponent extends HTMLElement {
         const username = this.querySelector("#username").value;
         const password = this.querySelector("#password").value;
 
+        const submit = this.querySelector("button[type=submit]");
+        submit.disabled = true;
+
         try {
-            const response = await fetch(`${backendBaseUrl}/auth/login`, {
+            const response = await auth.fetch("/auth/login", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
-                credentials: "include",
                 body: JSON.stringify({
                     username,
                     password
@@ -38,17 +39,15 @@ export class LoginComponent extends HTMLElement {
                 throw new Error(data.error);
             }
 
-            auth.authenticated = true
-            auth.user = data.user
-
-            this.dispatchEvent(new CustomEvent("auth-changed", {
-                bubbles: true,
-                detail: data
-            }));
+            // Fires "auth-changed"; the blog app then leaves the login view.
+            window.history.replaceState(null, "", "/blog.html");
+            auth.setSession(data.user);
         } catch (error) {
             const errorContainer = this.querySelector("#error-message");
             errorContainer.style.display = "flex";
             errorContainer.textContent = `Login failed: ${error.message}`;
+        } finally {
+            submit.disabled = false;
         }
     }
 

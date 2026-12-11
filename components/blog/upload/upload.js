@@ -1,5 +1,6 @@
 import { marked } from "https://cdn.jsdelivr.net/npm/marked/lib/marked.esm.js";
-import { backendBaseUrl } from "../../../../appsettings.js";
+import { auth } from "../../UI/auth-status/auth.js";
+import { invalidateBlogData } from "../blog-data.js";
 
 
 export class UploadComponent extends HTMLElement {
@@ -268,25 +269,41 @@ export class UploadComponent extends HTMLElement {
     }
 
     async publish() {
+        const button = this.querySelector("#publish");
+        if (button.disabled) return;
+
         const formData = new FormData()
 
         formData.append("title", this.querySelector("#title").value.trim());
         formData.append("description", this.querySelector("#description").value.trim());
         formData.append("category", this.querySelector("#category").value);
         formData.append("tags", JSON.stringify(this.querySelector("#tags").value.split(",").map(tag => tag.trim()).filter(Boolean)));
-        formData.append("cover", this.querySelector("#cover").files[0] ?? null)
+        const cover = this.querySelector("#cover").files[0];
+        if (cover) formData.append("cover", cover);
         formData.append("content", this.querySelector("#markdown").value);
 
-        const res = await fetch(`${backendBaseUrl}/blog/publish`, {
-            method: "POST",
-            credentials: "include",
-            body: formData
-        });
+        // Publishing takes a few seconds (GitHub): block double submits and show progress.
+        button.disabled = true;
+        button.textContent = "Publishing...";
 
-        if (res?.status === 200) {
+        try {
+            const res = await auth.fetch("/blog/publish", {
+                method: "POST",
+                body: formData
+            });
+
+            const data = await res.json().catch(() => ({}));
+
+            if (!res.ok) {
+                throw new Error(res.status === 401 ? "Your session expired, please log in again." : data.error ?? res.statusText);
+            }
+
+            invalidateBlogData();
             window.location.replace("/blog.html")
-        } else {
-            alert("Failed to upload post:", res?.statusText)
+        } catch (error) {
+            alert(`Failed to upload post: ${error.message}`);
+            button.disabled = false;
+            button.textContent = "Publish";
         }
     }
 }
